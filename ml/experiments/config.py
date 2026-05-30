@@ -37,6 +37,7 @@ class FederatedSettings:
     local_epochs: int
     aggregation_strategy: str
     min_clients: int
+    client_dropout: ClientDropoutSettings
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,11 @@ class ModelSettings:
     name: str
     num_classes: int
 
+@dataclass(frozen=True)
+class ClientDropoutSettings:
+    enabled: bool
+    dropout_probability: float
+    seed: int
 
 @dataclass(frozen=True)
 class ExperimentConfig:
@@ -97,12 +103,18 @@ class ExperimentConfig:
     @property
     def federated_settings(self) -> FederatedSettings:
         federated = self.raw["federated"]
+        dropout = federated.get("client_dropout", {})
 
         return FederatedSettings(
             num_rounds=int(federated["num_rounds"]),
             local_epochs=int(federated["local_epochs"]),
             aggregation_strategy=str(federated["aggregation_strategy"]),
             min_clients=int(federated["min_clients"]),
+            client_dropout=ClientDropoutSettings(
+                enabled=bool(dropout.get("enabled", False)),
+                dropout_probability=float(dropout.get("dropout_probability", 0.0)),
+                seed=int(dropout.get("seed", self.raw["dataset"]["seed"])),
+            ),
         )
 
     @property
@@ -226,4 +238,12 @@ def validate_experiment_config(raw: dict[str, Any]) -> None:
             raise ValueError(
                 f"Site {site['site_id']} dementia_ratio must be between 0 and 1."
             )
+
+    dropout = federated.get("client_dropout", {})
+    dropout_probability = float(dropout.get("dropout_probability", 0.0))
+
+    if dropout_probability < 0.0 or dropout_probability > 1.0:
+        raise ValueError(
+            "federated.client_dropout.dropout_probability must be between 0 and 1."
+        )
 

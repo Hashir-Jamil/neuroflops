@@ -14,6 +14,7 @@ from ml.data.partition_sites import (
 from ml.data.synthetic_neuro_dataset import SyntheticNeuroDataset
 from ml.experiments.config import ExperimentConfig, load_default_experiment_config
 from ml.federated.client import NeuroFlowerClient
+from ml.federated.client_selection import select_available_clients
 from ml.federated.strategy import (
     get_model_parameters,
     set_model_parameters,
@@ -157,42 +158,71 @@ def run_federated_simulation(config: ExperimentConfig | None = None) -> None:
 
     federated_history: list[dict[str, Any]] = []
 
+    successful_rounds = 0
+    failed_rounds = 0
+
+    site_ids = list(clients.keys())
+
     for round_number in range(1, federated_settings.num_rounds + 1):
         print(f"\nFederated round {round_number:03d}")
+
+        available_site_ids, availability_records = select_available_clients(
+            site_ids=site_ids,
+            round_number=round_number,
+            dropout_enabled=federated_settings.client_dropout.enabled,
+            dropout_probability=federated_settings.client_dropout.dropout_probability,
+            seed=federated_settings.client_dropout.seed,
+        )
+
+        print(
+            f"Available clients: {len(available_site_ids)}/{len(site_ids)} | "
+            f"min_clients={federated_settings.min_clients}"
+        )
 
         fit_results = []
         fit_metrics = []
 
-        for site_id, client in clients.items():
-            updated_parameters, num_examples, metrics = client.fit(
-                parameters=global_parameters,
-                config={"local_epochs": federated_settings.local_epochs},
-            )
+        quorum_met = len(available_site_ids) >= federated_settings.min_clients
 
-            fit_results.append((updated_parameters, num_examples))
-            fit_metrics.append(
-                {
-                    "site_id": site_id,
-                    "num_train_examples": num_examples,
-                    **metrics,
-                }
-            )
+        if quorum_met:
+            for site_id in available_site_ids:
+                client = clients[site_id]
+
+                updated_parameters, num_examples, metrics = client.fit(
+                    parameters=global_parameters,
+                    config={"local_epochs": federated_settings.local_epochs},
+                )
+
+                fit_results.append((updated_parameters, num_examples))
+                fit_metrics.append(
+                    {
+                        "site_id": site_id,
+                        "status": "completed",
+                        "num_train_examples": num_examples,
+                        **metrics,
+                    }
+                )
+
+                print(
+                    f"{site_id} | "
+                    f"train_loss={float(metrics['train_loss']):.4f} | "
+                    f"val_f1={float(metrics['val_f1']):.4f} | "
+                    f"val_accuracy={float(metrics['val_accuracy']):.4f}"
+                )
+
+            global_parameters = weighted_average_parameters(fit_results)
+            set_model_parameters(global_model, global_parameters)
+            successful_rounds += 1
+            round_status = "aggregated"
+
+        else:
+            failed_rounds += 1
+            round_status = "failed_quorum"
 
             print(
-                f"{site_id} | "
-                f"train_loss={float(metrics['train_loss']):.4f} | "
-                f"val_f1={float(metrics['val_f1']):.4f} | "
-                f"val_accuracy={float(metrics['val_accuracy']):.4f}"
+                f"Round {round_number:03d} failed quorum. "
+                f"Keeping previous global model."
             )
-
-        if len(fit_results) < federated_settings.min_clients:
-            raise ValueError(
-                f"Round {round_number} failed quorum. "
-                f"Required {federated_settings.min_clients}, got {len(fit_results)}."
-            )
-
-        global_parameters = weighted_average_parameters(fit_results)
-        set_model_parameters(global_model, global_parameters)
 
         eval_results = []
         eval_metrics_by_site = []
@@ -232,11 +262,27 @@ def run_federated_simulation(config: ExperimentConfig | None = None) -> None:
 
         round_payload = {
             "round": round_number,
+            "status": round_status,
+            "quorum_met": quorum_met,
             "training_mode": "federated",
             "aggregation_strategy": federated_settings.aggregation_strategy,
             "num_clients": len(clients),
+            "num_available_clients": len(available_site_ids),
             "min_clients": federated_settings.min_clients,
             "local_epochs": federated_settings.local_epochs,
+            "client_dropout": {
+                "enabled": federated_settings.client_dropout.enabled,
+                "dropout_probability": federated_settings.client_dropout.dropout_probability,
+                "seed": federated_settings.client_dropout.seed,
+            },
+            "client_availability": [
+                {
+                    "site_id": record.site_id,
+                    "available": record.available,
+                    "reason": record.reason,
+                }
+                for record in availability_records
+            ],
             "fit_metrics_by_site": fit_metrics,
             "eval_metrics_by_site": eval_metrics_by_site,
             "global_metrics": global_metrics,
@@ -266,9 +312,16 @@ def run_federated_simulation(config: ExperimentConfig | None = None) -> None:
         "training_mode": "federated",
         "aggregation_strategy": federated_settings.aggregation_strategy,
         "num_rounds": federated_settings.num_rounds,
+        "successful_rounds": successful_rounds,
+        "failed_rounds": failed_rounds,
         "local_epochs": federated_settings.local_epochs,
         "min_clients": federated_settings.min_clients,
         "num_clients": len(clients),
+        "client_dropout": {
+            "enabled": federated_settings.client_dropout.enabled,
+            "dropout_probability": federated_settings.client_dropout.dropout_probability,
+            "seed": federated_settings.client_dropout.seed,
+        },
         "batch_size": training_settings.batch_size,
         "learning_rate": training_settings.learning_rate,
         "device": str(device),
@@ -288,4 +341,3 @@ def run_federated_simulation(config: ExperimentConfig | None = None) -> None:
 if __name__ == "__main__":
     run_federated_simulation()
 
-    

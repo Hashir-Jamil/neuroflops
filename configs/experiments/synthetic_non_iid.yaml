@@ -22,10 +22,15 @@ training:
   learning_rate: 0.001
 
 federated:
-  num_rounds: 2
+  num_rounds: 5
   local_epochs: 1
   aggregation_strategy: weighted_fedavg
   min_clients: 3
+
+  client_dropout:
+    enabled: true
+    dropout_probability: 0.25
+    seed: 42
 
 sites:
   - site_id: site_a_memory_clinic

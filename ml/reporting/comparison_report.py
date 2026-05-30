@@ -129,11 +129,15 @@ def summarize_federated(metrics_path: Path) -> TrainingModeSummary:
             "dataset": payload.get("dataset"),
             "aggregation_strategy": payload.get("aggregation_strategy"),
             "num_rounds": payload.get("num_rounds"),
+            "successful_rounds": payload.get("successful_rounds"),
+            "failed_rounds": payload.get("failed_rounds"),
             "local_epochs": payload.get("local_epochs"),
             "num_clients": payload.get("num_clients"),
+            "client_dropout": payload.get("client_dropout"),
             "device": payload.get("device"),
             "source_path": str(metrics_path),
             "final_round": final_round.get("round"),
+            "final_round_status": final_round.get("status"),
             "site_metrics": final_round.get("eval_metrics_by_site", []),
         },
     )
@@ -294,6 +298,7 @@ def generate_markdown_report(report_payload: dict[str, Any]) -> str:
     centralized_metrics = centralized["metrics"]
     local_metrics = local_only["metrics"]
     federated_metrics = federated["metrics"]
+    federated_metadata = federated["metadata"]
 
     best = report_payload["best_by_val_f1"]
 
@@ -335,6 +340,14 @@ def generate_markdown_report(report_payload: dict[str, Any]) -> str:
             f"- **{best['training_mode']}** achieved "
             f"**{best['value']:.4f}** on **{best['metric']}**."
         ),
+        "",
+        "## Federated run health",
+        "",
+        f"- Total rounds: **{federated_metadata.get('num_rounds')}**",
+        f"- Successful rounds: **{federated_metadata.get('successful_rounds')}**",
+        f"- Failed rounds: **{federated_metadata.get('failed_rounds')}**",
+        f"- Final round status: **{federated_metadata.get('final_round_status')}**",
+        f"- Client dropout: **{federated_metadata.get('client_dropout')}**",
         "",
         "## Federated deltas",
         "",
