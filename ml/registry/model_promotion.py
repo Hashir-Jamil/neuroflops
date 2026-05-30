@@ -218,3 +218,4 @@ def promote_federated_model(
     write_json(final_decision.to_dict(), decision_path)
 
     return final_decision
+

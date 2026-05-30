@@ -11,9 +11,9 @@ from ml.data.dataset_manifest import build_dataset_manifest, write_manifest
 from ml.data.partition_sites import (
     SitePartition,
     create_non_iid_site_partitions,
-    get_default_site_specs,
 )
-from ml.data.synthetic_neuro_dataset import SyntheticNeuroConfig, SyntheticNeuroDataset
+from ml.data.synthetic_neuro_dataset import SyntheticNeuroDataset
+from ml.experiments.config import ExperimentConfig, load_default_experiment_config
 from ml.models.simple_3d_cnn import Simple3DCNN
 from ml.training.train_centralized import evaluate, get_device, train_one_epoch
 
@@ -37,6 +37,9 @@ def train_site_model(
         seed: int,
         num_epochs: int,
         batch_size: int,
+        learning_rate: float,
+        num_classes: int,
+        model_name: str,
         device: torch.device,
 ) -> dict:
     local_dataset = Subset(dataset, partition.indices)
@@ -64,9 +67,9 @@ def train_site_model(
         num_workers=0,
     )
 
-    model = Simple3DCNN(num_classes=2).to(device)
+    model = Simple3DCNN(num_classes=num_classes).to(device)
     loss_fn = nn.CrossEntropyLoss()
-    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
 
     history: list[dict[str, float | int]] = []
 
@@ -121,8 +124,10 @@ def train_site_model(
     result = {
         "site_id": partition.site_id,
         "training_mode": "local_only",
-        "model": "Simple3DCNN",
+        "model": model_name,
         "num_epochs": num_epochs,
+        "batch_size": batch_size,
+        "learning_rate": learning_rate,
         "num_samples": partition.num_samples,
         "num_control": partition.num_control,
         "num_dementia": partition.num_dementia,
@@ -155,12 +160,15 @@ def train_site_model(
             "val_size": val_size,
             "seed": seed,
             "training_mode": "local_only",
+            "num_epochs": num_epochs,
+            "batch_size": batch_size,
+            "learning_rate": learning_rate,
         },
         code_version="dev",
         metadata={
             "contains_real_patient_data": False,
             "site_type": "simulated_research_site",
-            "model": "Simple3DCNN",
+            "model": model_name,
             "partition_type": "non_iid",
         },
     )
@@ -170,27 +178,32 @@ def train_site_model(
     return result
 
 
-def run_local_site_training() -> None:
-    seed = 42
+def run_local_site_training(config: ExperimentConfig | None = None) -> None:
+    config = config or load_default_experiment_config()
+
+    dataset_config = config.dataset_config
+    training_settings = config.training_settings
+    model_settings = config.model_settings
+
+    seed = dataset_config.seed
     torch.manual_seed(seed)
 
     device = get_device()
     print(f"Using device: {device}")
-
-    dataset_config = SyntheticNeuroConfig(
-        num_samples=240,
-        image_shape=(32, 32, 32),
-        dementia_ratio=0.5,
-        noise_std=0.25,
-        signal_strength=1.75,
-        seed=seed,
+    print(f"Experiment config: {config.path}")
+    print(
+        f"Local-site config | "
+        f"samples={dataset_config.num_samples} | "
+        f"epochs={training_settings.num_epochs} | "
+        f"batch_size={training_settings.batch_size} | "
+        f"lr={training_settings.learning_rate}"
     )
 
     dataset = SyntheticNeuroDataset(dataset_config)
 
     partitions = create_non_iid_site_partitions(
         labels=[int(label) for label in dataset.labels],
-        site_specs=get_default_site_specs(),
+        site_specs=config.site_partition_specs,
         seed=seed,
     )
 
@@ -208,8 +221,11 @@ def run_local_site_training() -> None:
             dataset=dataset,
             partition=partition,
             seed=seed,
-            num_epochs=4,
-            batch_size=16,
+            num_epochs=training_settings.num_epochs,
+            batch_size=training_settings.batch_size,
+            learning_rate=training_settings.learning_rate,
+            num_classes=model_settings.num_classes,
+            model_name=model_settings.name,
             device=device,
         )
 
@@ -226,3 +242,4 @@ def run_local_site_training() -> None:
 
 if __name__ == "__main__":
     run_local_site_training()
+

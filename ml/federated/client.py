@@ -22,6 +22,8 @@ class NeuroFlowerClient(fl.client.NumPyClient):
             val_loader: DataLoader,
             device: torch.device,
             local_epochs: int = 1,
+            learning_rate: float = 1e-3,
+            num_classes: int = 2,
     ) -> None:
         self.site_id = site_id
         self.train_loader = train_loader
@@ -29,9 +31,12 @@ class NeuroFlowerClient(fl.client.NumPyClient):
         self.device = device
         self.local_epochs = local_epochs
 
-        self.model = Simple3DCNN(num_classes=2).to(device)
+        self.model = Simple3DCNN(num_classes=num_classes).to(device)
         self.loss_fn = nn.CrossEntropyLoss()
-        self.optimizer = torch.optim.Adam(self.model.parameters(), lr=1e-3)
+        self.optimizer = torch.optim.Adam(
+            self.model.parameters(),
+            lr=learning_rate,
+        )
 
     def get_parameters(self, config: dict[str, Scalar]) -> ModelParameters:
         return get_model_parameters(self.model)
@@ -99,3 +104,4 @@ class NeuroFlowerClient(fl.client.NumPyClient):
 
         return float(val_loss), len(self.val_loader.dataset), metrics
 
+    

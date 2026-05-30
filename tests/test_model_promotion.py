@@ -120,3 +120,4 @@ def test_promotion_policy_rejects_site_regression() -> None:
     assert decision.approved is False
     assert decision.status == "rejected"
     assert any("dropped" in reason for reason in decision.reasons)
+

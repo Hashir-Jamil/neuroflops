@@ -1,5 +1,5 @@
 {
-  "dataset_name": "synthetic_neuro_v0",
+  "dataset_name": "SyntheticNeuroConfig",
   "site_id": "centralized_baseline",
   "num_samples": 240,
   "label_distribution": {
@@ -7,8 +7,8 @@
     "dementia": 120
   },
   "preprocessing_version": "synthetic-v0",
-  "config_hash": "d142475d8edb408f0e5533fa7ed900de330da2710a10099e200822dc970b4ca9",
-  "created_at": "2026-05-30T18:37:57.240855+00:00",
+  "config_hash": "48b1aa98ac6160cadd5e9755585cca06cc840125ba67ed2b68a93c9508643a82",
+  "created_at": "2026-05-30T19:42:14.230578+00:00",
   "code_version": "dev",
   "metadata": {
     "contains_real_patient_data": false,

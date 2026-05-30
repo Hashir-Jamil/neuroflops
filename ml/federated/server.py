@@ -10,9 +10,9 @@ from torch.utils.data import DataLoader, Subset, random_split
 from ml.data.partition_sites import (
     SitePartition,
     create_non_iid_site_partitions,
-    get_default_site_specs,
 )
-from ml.data.synthetic_neuro_dataset import SyntheticNeuroConfig, SyntheticNeuroDataset
+from ml.data.synthetic_neuro_dataset import SyntheticNeuroDataset
+from ml.experiments.config import ExperimentConfig, load_default_experiment_config
 from ml.federated.client import NeuroFlowerClient
 from ml.federated.strategy import (
     get_model_parameters,
@@ -64,6 +64,9 @@ def create_clients(
         seed: int,
         batch_size: int,
         device: torch.device,
+        local_epochs: int,
+        learning_rate: float,
+        num_classes: int,
 ) -> dict[str, NeuroFlowerClient]:
     clients: dict[str, NeuroFlowerClient] = {}
 
@@ -80,7 +83,9 @@ def create_clients(
             train_loader=train_loader,
             val_loader=val_loader,
             device=device,
-            local_epochs=1,
+            local_epochs=local_epochs,
+            learning_rate=learning_rate,
+            num_classes=num_classes,
         )
 
     return clients
@@ -93,27 +98,34 @@ def save_json(payload: dict[str, Any] | list[dict[str, Any]], path: Path) -> Non
         json.dump(payload, file, indent=2)
 
 
-def run_federated_simulation() -> None:
-    seed = 42
+def run_federated_simulation(config: ExperimentConfig | None = None) -> None:
+    config = config or load_default_experiment_config()
+
+    dataset_config = config.dataset_config
+    training_settings = config.training_settings
+    federated_settings = config.federated_settings
+    model_settings = config.model_settings
+
+    seed = dataset_config.seed
     torch.manual_seed(seed)
 
     device = get_device()
     print(f"Using device: {device}")
-
-    dataset_config = SyntheticNeuroConfig(
-        num_samples=240,
-        image_shape=(32, 32, 32),
-        dementia_ratio=0.5,
-        noise_std=0.25,
-        signal_strength=1.75,
-        seed=seed,
+    print(f"Experiment config: {config.path}")
+    print(
+        f"Federated config | "
+        f"rounds={federated_settings.num_rounds} | "
+        f"local_epochs={federated_settings.local_epochs} | "
+        f"batch_size={training_settings.batch_size} | "
+        f"lr={training_settings.learning_rate} | "
+        f"min_clients={federated_settings.min_clients}"
     )
 
     dataset = SyntheticNeuroDataset(dataset_config)
 
     partitions = create_non_iid_site_partitions(
         labels=[int(label) for label in dataset.labels],
-        site_specs=get_default_site_specs(),
+        site_specs=config.site_partition_specs,
         seed=seed,
     )
 
@@ -121,15 +133,21 @@ def run_federated_simulation() -> None:
         dataset=dataset,
         partitions=partitions,
         seed=seed,
-        batch_size=16,
+        batch_size=training_settings.batch_size,
         device=device,
+        local_epochs=federated_settings.local_epochs,
+        learning_rate=training_settings.learning_rate,
+        num_classes=model_settings.num_classes,
     )
 
-    global_model = Simple3DCNN(num_classes=2).to(device)
-    global_parameters = get_model_parameters(global_model)
+    if len(clients) < federated_settings.min_clients:
+        raise ValueError(
+            f"Not enough clients for federated run. "
+            f"Required {federated_settings.min_clients}, got {len(clients)}."
+        )
 
-    num_rounds = 5
-    local_epochs = 1
+    global_model = Simple3DCNN(num_classes=model_settings.num_classes).to(device)
+    global_parameters = get_model_parameters(global_model)
 
     model_dir = Path("artifacts/models/federated")
     metrics_dir = Path("artifacts/metrics/federated")
@@ -139,7 +157,7 @@ def run_federated_simulation() -> None:
 
     federated_history: list[dict[str, Any]] = []
 
-    for round_number in range(1, num_rounds + 1):
+    for round_number in range(1, federated_settings.num_rounds + 1):
         print(f"\nFederated round {round_number:03d}")
 
         fit_results = []
@@ -148,7 +166,7 @@ def run_federated_simulation() -> None:
         for site_id, client in clients.items():
             updated_parameters, num_examples, metrics = client.fit(
                 parameters=global_parameters,
-                config={"local_epochs": local_epochs},
+                config={"local_epochs": federated_settings.local_epochs},
             )
 
             fit_results.append((updated_parameters, num_examples))
@@ -165,6 +183,12 @@ def run_federated_simulation() -> None:
                 f"train_loss={float(metrics['train_loss']):.4f} | "
                 f"val_f1={float(metrics['val_f1']):.4f} | "
                 f"val_accuracy={float(metrics['val_accuracy']):.4f}"
+            )
+
+        if len(fit_results) < federated_settings.min_clients:
+            raise ValueError(
+                f"Round {round_number} failed quorum. "
+                f"Required {federated_settings.min_clients}, got {len(fit_results)}."
             )
 
         global_parameters = weighted_average_parameters(fit_results)
@@ -209,9 +233,10 @@ def run_federated_simulation() -> None:
         round_payload = {
             "round": round_number,
             "training_mode": "federated",
-            "aggregation_strategy": "weighted_fedavg",
+            "aggregation_strategy": federated_settings.aggregation_strategy,
             "num_clients": len(clients),
-            "local_epochs": local_epochs,
+            "min_clients": federated_settings.min_clients,
+            "local_epochs": federated_settings.local_epochs,
             "fit_metrics_by_site": fit_metrics,
             "eval_metrics_by_site": eval_metrics_by_site,
             "global_metrics": global_metrics,
@@ -235,13 +260,17 @@ def run_federated_simulation() -> None:
     summary_path = metrics_dir / "federated_summary.json"
 
     summary = {
-        "dataset": "synthetic_neuro_v0",
-        "model": "Simple3DCNN",
+        "experiment_name": config.name,
+        "dataset": dataset_config.__dict__,
+        "model": model_settings.name,
         "training_mode": "federated",
-        "aggregation_strategy": "weighted_fedavg",
-        "num_rounds": num_rounds,
-        "local_epochs": local_epochs,
+        "aggregation_strategy": federated_settings.aggregation_strategy,
+        "num_rounds": federated_settings.num_rounds,
+        "local_epochs": federated_settings.local_epochs,
+        "min_clients": federated_settings.min_clients,
         "num_clients": len(clients),
+        "batch_size": training_settings.batch_size,
+        "learning_rate": training_settings.learning_rate,
         "device": str(device),
         "history": federated_history,
         "final": federated_history[-1],
@@ -259,3 +288,4 @@ def run_federated_simulation() -> None:
 if __name__ == "__main__":
     run_federated_simulation()
 
+    

@@ -1,0 +1,51 @@
+experiment:
+  name: synthetic_non_iid
+  description: Synthetic non-IID federated learning experiment for NeuroFL Ops.
+  dataset_namespace: synthetic
+
+dataset:
+  name: synthetic_neuro_v0
+  num_samples: 240
+  image_shape: [32, 32, 32]
+  dementia_ratio: 0.5
+  noise_std: 0.25
+  signal_strength: 1.75
+  seed: 42
+
+model:
+  name: Simple3DCNN
+  num_classes: 2
+
+training:
+  batch_size: 8
+  num_epochs: 2
+  learning_rate: 0.001
+
+federated:
+  num_rounds: 2
+  local_epochs: 1
+  aggregation_strategy: weighted_fedavg
+  min_clients: 3
+
+sites:
+  - site_id: site_a_memory_clinic
+    num_samples: 80
+    dementia_ratio: 0.50
+
+  - site_id: site_b_research_hospital
+    num_samples: 60
+    dementia_ratio: 0.25
+
+  - site_id: site_c_neuroimaging_lab
+    num_samples: 60
+    dementia_ratio: 0.75
+
+  - site_id: site_d_small_partner_site
+    num_samples: 40
+    dementia_ratio: 0.50
+
+promotion:
+  min_federated_f1: 0.75
+  min_site_f1: 0.65
+  min_improvement_over_local_weighted_f1: 0.00
+  max_site_f1_drop_vs_local: 0.10
