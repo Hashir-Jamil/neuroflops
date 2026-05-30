@@ -47,6 +47,7 @@ dev = [
     "isort",
     "ruff",
     "mypy",
+    "httpx",
 ]
 
 [tool.setuptools.packages.find]

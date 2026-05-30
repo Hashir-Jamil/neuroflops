@@ -22,6 +22,7 @@ black
 isort
 ruff
 mypy
+httpx
 
 [fl]
 flwr<2,>=1.20
