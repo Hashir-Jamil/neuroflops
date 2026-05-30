@@ -10,13 +10,14 @@ Requires-Dist: matplotlib
 Requires-Dist: pydantic
 Requires-Dist: pyyaml
 Requires-Dist: tqdm
+Requires-Dist: torch==2.7.0+cu126
+Requires-Dist: torchvision==0.22.0+cu126
+Requires-Dist: torchaudio==2.7.0+cu126
 Provides-Extra: ml
-Requires-Dist: torch; extra == "ml"
-Requires-Dist: torchvision; extra == "ml"
 Requires-Dist: monai; extra == "ml"
-Requires-Dist: mlflow; extra == "ml"
+Requires-Dist: mlflow<4,>=3.12; extra == "ml"
 Provides-Extra: fl
-Requires-Dist: flwr; extra == "fl"
+Requires-Dist: flwr<2,>=1.20; extra == "fl"
 Provides-Extra: api
 Requires-Dist: fastapi; extra == "api"
 Requires-Dist: uvicorn; extra == "api"

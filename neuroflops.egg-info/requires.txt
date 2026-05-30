@@ -5,6 +5,9 @@ matplotlib
 pydantic
 pyyaml
 tqdm
+torch==2.7.0+cu126
+torchvision==0.22.0+cu126
+torchaudio==2.7.0+cu126
 
 [api]
 fastapi
@@ -21,10 +24,8 @@ ruff
 mypy
 
 [fl]
-flwr
+flwr<2,>=1.20
 
 [ml]
-torch
-torchvision
 monai
-mlflow
+mlflow<4,>=3.12

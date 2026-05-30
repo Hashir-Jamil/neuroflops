@@ -16,16 +16,21 @@ dependencies = [
     "pydantic",
     "pyyaml",
     "tqdm",
+
+    # CUDA PyTorch, resolved by uv from the pytorch-cu126 index below.
+    "torch==2.7.0+cu126",
+    "torchvision==0.22.0+cu126",
+    "torchaudio==2.7.0+cu126",
 ]
 
 [project.optional-dependencies]
 ml = [
     "monai",
-    "mlflow",
+    "mlflow>=3.12,<4",
 ]
 
 fl = [
-    "flwr",
+    "flwr>=1.20,<2",
 ]
 
 api = [
@@ -56,6 +61,22 @@ exclude = [
     "scripts*",
     "tests*",
 ]
+
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cu126" },
+]
+torchvision = [
+    { index = "pytorch-cu126" },
+]
+torchaudio = [
+    { index = "pytorch-cu126" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
 
 [tool.black]
 line-length = 88

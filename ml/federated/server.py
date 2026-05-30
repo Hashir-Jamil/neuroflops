@@ -1,0 +1,261 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import torch
+from torch.utils.data import DataLoader, Subset, random_split
+
+from ml.data.partition_sites import (
+    SitePartition,
+    create_non_iid_site_partitions,
+    get_default_site_specs,
+)
+from ml.data.synthetic_neuro_dataset import SyntheticNeuroConfig, SyntheticNeuroDataset
+from ml.federated.client import NeuroFlowerClient
+from ml.federated.strategy import (
+    get_model_parameters,
+    set_model_parameters,
+    weighted_average_metrics,
+    weighted_average_parameters,
+)
+from ml.models.simple_3d_cnn import Simple3DCNN
+from ml.training.train_centralized import get_device
+
+
+def create_site_dataloaders(
+        dataset: SyntheticNeuroDataset,
+        partition: SitePartition,
+        seed: int,
+        batch_size: int,
+) -> tuple[DataLoader, DataLoader]:
+    local_dataset = Subset(dataset, partition.indices)
+
+    train_size = int(0.8 * len(local_dataset))
+    val_size = len(local_dataset) - train_size
+
+    train_dataset, val_dataset = random_split(
+        local_dataset,
+        [train_size, val_size],
+        generator=torch.Generator().manual_seed(seed),
+    )
+
+    train_loader = DataLoader(
+        train_dataset,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=0,
+    )
+
+    val_loader = DataLoader(
+        val_dataset,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=0,
+    )
+
+    return train_loader, val_loader
+
+
+def create_clients(
+        dataset: SyntheticNeuroDataset,
+        partitions: dict[str, SitePartition],
+        seed: int,
+        batch_size: int,
+        device: torch.device,
+) -> dict[str, NeuroFlowerClient]:
+    clients: dict[str, NeuroFlowerClient] = {}
+
+    for site_id, partition in partitions.items():
+        train_loader, val_loader = create_site_dataloaders(
+            dataset=dataset,
+            partition=partition,
+            seed=seed,
+            batch_size=batch_size,
+        )
+
+        clients[site_id] = NeuroFlowerClient(
+            site_id=site_id,
+            train_loader=train_loader,
+            val_loader=val_loader,
+            device=device,
+            local_epochs=1,
+        )
+
+    return clients
+
+
+def save_json(payload: dict[str, Any] | list[dict[str, Any]], path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    with path.open("w", encoding="utf-8") as file:
+        json.dump(payload, file, indent=2)
+
+
+def run_federated_simulation() -> None:
+    seed = 42
+    torch.manual_seed(seed)
+
+    device = get_device()
+    print(f"Using device: {device}")
+
+    dataset_config = SyntheticNeuroConfig(
+        num_samples=240,
+        image_shape=(32, 32, 32),
+        dementia_ratio=0.5,
+        noise_std=0.25,
+        signal_strength=1.75,
+        seed=seed,
+    )
+
+    dataset = SyntheticNeuroDataset(dataset_config)
+
+    partitions = create_non_iid_site_partitions(
+        labels=[int(label) for label in dataset.labels],
+        site_specs=get_default_site_specs(),
+        seed=seed,
+    )
+
+    clients = create_clients(
+        dataset=dataset,
+        partitions=partitions,
+        seed=seed,
+        batch_size=16,
+        device=device,
+    )
+
+    global_model = Simple3DCNN(num_classes=2).to(device)
+    global_parameters = get_model_parameters(global_model)
+
+    num_rounds = 5
+    local_epochs = 1
+
+    model_dir = Path("artifacts/models/federated")
+    metrics_dir = Path("artifacts/metrics/federated")
+
+    model_dir.mkdir(parents=True, exist_ok=True)
+    metrics_dir.mkdir(parents=True, exist_ok=True)
+
+    federated_history: list[dict[str, Any]] = []
+
+    for round_number in range(1, num_rounds + 1):
+        print(f"\nFederated round {round_number:03d}")
+
+        fit_results = []
+        fit_metrics = []
+
+        for site_id, client in clients.items():
+            updated_parameters, num_examples, metrics = client.fit(
+                parameters=global_parameters,
+                config={"local_epochs": local_epochs},
+            )
+
+            fit_results.append((updated_parameters, num_examples))
+            fit_metrics.append(
+                {
+                    "site_id": site_id,
+                    "num_train_examples": num_examples,
+                    **metrics,
+                }
+            )
+
+            print(
+                f"{site_id} | "
+                f"train_loss={float(metrics['train_loss']):.4f} | "
+                f"val_f1={float(metrics['val_f1']):.4f} | "
+                f"val_accuracy={float(metrics['val_accuracy']):.4f}"
+            )
+
+        global_parameters = weighted_average_parameters(fit_results)
+        set_model_parameters(global_model, global_parameters)
+
+        eval_results = []
+        eval_metrics_by_site = []
+
+        for site_id, client in clients.items():
+            val_loss, num_examples, metrics = client.evaluate(
+                parameters=global_parameters,
+                config={},
+            )
+
+            site_eval_metrics = {
+                "site_id": site_id,
+                "num_val_examples": num_examples,
+                "val_loss": float(val_loss),
+                "val_accuracy": float(metrics["val_accuracy"]),
+                "val_precision": float(metrics["val_precision"]),
+                "val_recall": float(metrics["val_recall"]),
+                "val_f1": float(metrics["val_f1"]),
+            }
+
+            eval_metrics_by_site.append(site_eval_metrics)
+
+            eval_results.append(
+                (
+                    num_examples,
+                    {
+                        "val_loss": float(val_loss),
+                        "val_accuracy": float(metrics["val_accuracy"]),
+                        "val_precision": float(metrics["val_precision"]),
+                        "val_recall": float(metrics["val_recall"]),
+                        "val_f1": float(metrics["val_f1"]),
+                    },
+                )
+            )
+
+        global_metrics = weighted_average_metrics(eval_results)
+
+        round_payload = {
+            "round": round_number,
+            "training_mode": "federated",
+            "aggregation_strategy": "weighted_fedavg",
+            "num_clients": len(clients),
+            "local_epochs": local_epochs,
+            "fit_metrics_by_site": fit_metrics,
+            "eval_metrics_by_site": eval_metrics_by_site,
+            "global_metrics": global_metrics,
+        }
+
+        federated_history.append(round_payload)
+
+        model_path = model_dir / f"global_round_{round_number:03d}.pt"
+        round_metrics_path = metrics_dir / f"round_{round_number:03d}_metrics.json"
+
+        torch.save(global_model.state_dict(), model_path)
+        save_json(round_payload, round_metrics_path)
+
+        print(
+            f"Global | "
+            f"val_loss={global_metrics['val_loss']:.4f} | "
+            f"val_f1={global_metrics['val_f1']:.4f} | "
+            f"val_accuracy={global_metrics['val_accuracy']:.4f}"
+        )
+
+    summary_path = metrics_dir / "federated_summary.json"
+
+    summary = {
+        "dataset": "synthetic_neuro_v0",
+        "model": "Simple3DCNN",
+        "training_mode": "federated",
+        "aggregation_strategy": "weighted_fedavg",
+        "num_rounds": num_rounds,
+        "local_epochs": local_epochs,
+        "num_clients": len(clients),
+        "device": str(device),
+        "history": federated_history,
+        "final": federated_history[-1],
+    }
+
+    save_json(summary, summary_path)
+
+    final_model_path = model_dir / "global_final.pt"
+    torch.save(global_model.state_dict(), final_model_path)
+
+    print(f"\nFederated summary saved to: {summary_path}")
+    print(f"Final global model saved to: {final_model_path}")
+
+
+if __name__ == "__main__":
+    run_federated_simulation()
+
