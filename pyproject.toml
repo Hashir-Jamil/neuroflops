@@ -1,0 +1,67 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neuroflops"
+version = "0.1.0"
+description = "Federated MLOps platform for neuroimaging research workflows"
+requires-python = ">=3.11,<3.12"
+
+dependencies = [
+    "numpy",
+    "pandas",
+    "scikit-learn",
+    "matplotlib",
+    "pydantic",
+    "pyyaml",
+    "tqdm",
+]
+
+[project.optional-dependencies]
+ml = [
+    "monai",
+    "mlflow",
+]
+
+fl = [
+    "flwr",
+]
+
+api = [
+    "fastapi",
+    "uvicorn",
+    "sqlalchemy",
+    "alembic",
+    "psycopg2-binary",
+]
+
+dev = [
+    "pytest",
+    "black",
+    "isort",
+    "ruff",
+    "mypy",
+]
+
+[tool.setuptools.packages.find]
+include = [
+    "ml*",
+    "apps*",
+]
+exclude = [
+    "data*",
+    "configs*",
+    "artifacts*",
+    "scripts*",
+    "tests*",
+]
+
+[tool.black]
+line-length = 88
+
+[tool.isort]
+profile = "black"
+
+[tool.ruff]
+line-length = 88

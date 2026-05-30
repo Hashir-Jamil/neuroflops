@@ -1,0 +1,31 @@
+Metadata-Version: 2.4
+Name: neuroflops
+Version: 0.1.0
+Summary: Federated MLOps platform for neuroimaging research workflows
+Requires-Python: <3.12,>=3.11
+Requires-Dist: numpy
+Requires-Dist: pandas
+Requires-Dist: scikit-learn
+Requires-Dist: matplotlib
+Requires-Dist: pydantic
+Requires-Dist: pyyaml
+Requires-Dist: tqdm
+Provides-Extra: ml
+Requires-Dist: torch; extra == "ml"
+Requires-Dist: torchvision; extra == "ml"
+Requires-Dist: monai; extra == "ml"
+Requires-Dist: mlflow; extra == "ml"
+Provides-Extra: fl
+Requires-Dist: flwr; extra == "fl"
+Provides-Extra: api
+Requires-Dist: fastapi; extra == "api"
+Requires-Dist: uvicorn; extra == "api"
+Requires-Dist: sqlalchemy; extra == "api"
+Requires-Dist: alembic; extra == "api"
+Requires-Dist: psycopg2-binary; extra == "api"
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"
+Requires-Dist: black; extra == "dev"
+Requires-Dist: isort; extra == "dev"
+Requires-Dist: ruff; extra == "dev"
+Requires-Dist: mypy; extra == "dev"

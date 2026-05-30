@@ -1,0 +1,17 @@
+{
+  "dataset_name": "synthetic_neuro_v0",
+  "site_id": "site_a_memory_clinic",
+  "num_samples": 100,
+  "label_distribution": {
+    "control": 55,
+    "dementia": 45
+  },
+  "preprocessing_version": "none",
+  "config_hash": "46422247c81744bdedf82bb3c448af382c0bcc841dc20744d6fe733c702d9905",
+  "created_at": "2026-05-30T02:42:17.249433+00:00",
+  "code_version": "dev",
+  "metadata": {
+    "description": "Synthetic neuro dataset placeholder for manifest testing.",
+    "contains_real_patient_data": false
+  }
+}

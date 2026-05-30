@@ -1,0 +1,16 @@
+README.md
+pyproject.toml
+apps/__init__.py
+apps/api/__init__.py
+ml/__init__.py
+ml/data/__init__.py
+ml/data/dataset_manifest.py
+ml/federated/__init__.py
+ml/models/__init__.py
+ml/training/__init__.py
+neuroflops.egg-info/PKG-INFO
+neuroflops.egg-info/SOURCES.txt
+neuroflops.egg-info/dependency_links.txt
+neuroflops.egg-info/requires.txt
+neuroflops.egg-info/top_level.txt
+tests/test_dataset_manifest.py
