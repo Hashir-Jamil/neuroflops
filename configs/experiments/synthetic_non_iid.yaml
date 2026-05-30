@@ -54,3 +54,10 @@ promotion:
   min_site_f1: 0.65
   min_improvement_over_local_weighted_f1: 0.00
   max_site_f1_drop_vs_local: 0.10
+
+tracking:
+  mlflow:
+    enabled: true
+    tracking_uri: mlruns
+    experiment_name: neuroflops-synthetic
+

@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from ml.experiments.config import load_experiment_config
+from ml.experiments.mlflow_tracking import log_experiment_to_mlflow
 from ml.experiments.run_manager import (
     append_audit_event,
     create_run_context,
@@ -215,6 +216,25 @@ def main() -> None:
 
     append_audit_event(
         run_context=run_context,
+        event_type="MLFLOW_LOGGING_STARTED",
+        resource_type="experiment_tracking",
+        resource_id=run_context.run_id,
+    )
+
+    log_experiment_to_mlflow(
+        config=config,
+        run_context=run_context,
+    )
+
+    append_audit_event(
+        run_context=run_context,
+        event_type="MLFLOW_LOGGING_COMPLETED",
+        resource_type="experiment_tracking",
+        resource_id=run_context.run_id,
+    )
+
+    append_audit_event(
+        run_context=run_context,
         event_type="EXPERIMENT_COMPLETED",
         resource_type="experiment",
         resource_id=run_context.run_id,
@@ -226,3 +246,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+    

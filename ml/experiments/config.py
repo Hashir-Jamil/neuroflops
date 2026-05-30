@@ -18,6 +18,7 @@ REQUIRED_TOP_LEVEL_KEYS = {
     "federated",
     "sites",
     "promotion",
+    "tracking",
 }
 
 
@@ -50,6 +51,12 @@ class ClientDropoutSettings:
     enabled: bool
     dropout_probability: float
     seed: int
+
+@dataclass(frozen=True)
+class MLflowSettings:
+    enabled: bool
+    tracking_uri: str
+    experiment_name: str
 
 @dataclass(frozen=True)
 class ExperimentConfig:
@@ -143,6 +150,17 @@ class ExperimentConfig:
             ),
         }
 
+    @property
+    def mlflow_settings(self) -> MLflowSettings:
+        mlflow_config = self.raw["tracking"]["mlflow"]
+
+        return MLflowSettings(
+            enabled=bool(mlflow_config.get("enabled", False)),
+            tracking_uri=str(mlflow_config.get("tracking_uri", "mlruns")),
+            experiment_name=str(
+                mlflow_config.get("experiment_name", "neuroflops")
+            ),
+        )
 
 def load_default_experiment_config() -> ExperimentConfig:
     return load_experiment_config(DEFAULT_EXPERIMENT_CONFIG_PATH)
@@ -246,4 +264,20 @@ def validate_experiment_config(raw: dict[str, Any]) -> None:
         raise ValueError(
             "federated.client_dropout.dropout_probability must be between 0 and 1."
         )
+
+    tracking = raw["tracking"]
+
+    if "mlflow" not in tracking:
+        raise ValueError("tracking.mlflow config is required.")
+
+    mlflow_config = tracking["mlflow"]
+
+    if bool(mlflow_config.get("enabled", False)):
+        if not mlflow_config.get("tracking_uri"):
+            raise ValueError("tracking.mlflow.tracking_uri is required when enabled.")
+
+        if not mlflow_config.get("experiment_name"):
+            raise ValueError(
+                "tracking.mlflow.experiment_name is required when enabled."
+            )
 
